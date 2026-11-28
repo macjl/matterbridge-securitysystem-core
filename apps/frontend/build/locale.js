@@ -44,7 +44,7 @@ window.PluginMessages = {
     "Pairing…": "Jumelage en cours…",
     "Loading…": "Chargement…",
     " · no time limit": " · durée illimitée",
-    "Conditions unavailable · {0}": "Conditions indisponibles · {0}",
+    "Degraded monitoring · Unavailable: {0}": "Surveillance dégradée · Indisponibles : {0}",
     "Needs replacement": "À remplacer",
     "Unavailable": "Indisponible",
     "Listening": "À l’écoute",
@@ -189,6 +189,9 @@ window.PluginMessages = {
     "Monitoring modes": "Modes de surveillance"
   },
   serverEnglish: {
+    "La reprise nécessite la mise à jour du plugin audio.": "Playback recovery requires an updated Audio plugin.",
+    "Armement annulé : tous les déclencheurs du mode sont indisponibles.": "Arming cancelled because all triggers in this mode are unavailable.",
+    "Armement refusé : tous les déclencheurs du mode sont indisponibles.": "Arming refused because all triggers in this mode are unavailable.",
     "Préalarme": "Entry delay",
     "Défaut": "Default",
     "Accessoire": "Accessory",

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0-beta.1
+
+- Publish under the new npm package name `matterbridge-macjl-securitysystem-core`.
+- Refuse arming when every trigger is unavailable and surface degraded monitoring for active modes.
+- Restore still-relevant audio profiles after an alarm restart and allow reachable outputs to run past offline peers.
+
 ## 0.11.0-alpha.3
 
 - Guide configuration through Devices → Triggers → Zones → Actions → Scenarios → Modes.

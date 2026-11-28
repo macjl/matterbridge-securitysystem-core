@@ -406,19 +406,39 @@ class HybridPoc extends MatterbridgeDynamicPlatform {
   }
 
   async runActions() {
-    // One command at a time preserves the order of alarm and disarm outputs.
+    const offlineSince = new Map();
     while (!this.shuttingDown && this.alarm.record.pendingActions.length) {
-      const job = this.alarm.record.pendingActions[0];
-      const deadline = Date.now() + 15000;
-      const stillPending = () => this.alarm.record.pendingActions.some(({ id }) => id === job.id);
-      while (!this.shuttingDown && stillPending() && !this.controller.peers.get(job.operation.peer)?.lifecycle.isConnected && Date.now() < deadline) {
-        await delay(200);
+      const jobs = this.alarm.record.pendingActions;
+      const connected = (job) => this.controller.peers.get(job.operation.peer)?.lifecycle.isConnected;
+      const head = jobs[0];
+      const now = Date.now();
+      for (const job of jobs) {
+        if (!offlineSince.has(job.id)) offlineSince.set(job.id, now);
       }
-      if (this.shuttingDown) return;
-      if (!stillPending()) continue;
+      // Keep scenario order on each node. During an alert, an offline node must not
+      // prevent a reachable siren (or its preceding volume command) from running.
+      let job = head;
+      if (!connected(head) && ['entry', 'triggered'].includes(this.alarm.record.state.phase)) {
+        job = jobs.find(connected) ?? head;
+      }
+      if (!connected(job) && now - offlineSince.get(job.id) < 15000) {
+        await delay(200);
+        continue;
+      }
+      offlineSince.delete(job.id);
       let error;
       try {
-        await executeOperation(this.controller, job.operation);
+        const state = this.alarm.record.state;
+        const currentAlarm = job.event === 'triggered' && job.activationId === state.activationId && state.phase === 'triggered';
+        if (job.operation.command === 'profile' && job.event === 'triggered') {
+          if (currentAlarm && (state.deadline === null || state.deadline > now)) {
+            await executeOperation(this.controller, job.operation, {
+              startedAt: job.recovery ? state.enteredAt : now, deadline: state.deadline, recovery: job.recovery,
+            });
+          }
+        } else {
+          await executeOperation(this.controller, job.operation);
+        }
       } catch (failure) {
         error = failure.message;
       }
@@ -544,13 +564,17 @@ class HybridPoc extends MatterbridgeDynamicPlatform {
     const peer = change.endpoint.ownerOfType(ClientNode.RootEndpoint);
     if (!peer || !this.activePeers.has(peer)) return;
     if (change.behavior.id === 'fixedLabel') void this.refreshProfiles(true);
-    if (change.endpoint.behaviors.supported[change.behavior.id]?.cluster) {
+    if (change.behavior.id === 'bridgedDeviceBasicInformation') {
+      this.subscriptionChanged(peer, true);
+    } else if (change.endpoint.behaviors.supported[change.behavior.id]?.cluster) {
       void this.alarm.report(peer.id, this.endpointValues(change.endpoint), change.endpoint.number).catch(() => {});
     }
   };
 
   endpointValues(endpoint) {
-    if (endpoint.maybeStateOf(BridgedDeviceBasicInformationClient)?.reachable === false) return new Map();
+    for (let part = endpoint; part && part.number !== 0; part = part.owner) {
+      if (part.maybeStateOf(BridgedDeviceBasicInformationClient)?.reachable === false) return new Map();
+    }
     return new Map(signalsOf(endpoint).map(({ id, value }) => [id, value]));
   }
 

@@ -1,6 +1,6 @@
 services:
   matterbridge:
-    image: matterbridge-securitysystem-core:local
+    image: matterbridge-macjl-securitysystem-core:local
     build: .
     network_mode: host
     restart: unless-stopped

@@ -9,6 +9,7 @@ function hasAudioCommand(endpoint, capability) {
     && endpoint.maybeStateOf(ContentLauncherClient)?.acceptedCommandList?.includes(ContentLauncher.commands.launchContent.id);
 }
 
+export const hasAudioWindow = (endpoint) => hasAudioCommand(endpoint, 'audioWindow');
 export const hasAudioProfiles = (endpoint) => hasAudioCommand(endpoint, 'audioProfiles');
 export const hasAudioMasterVolume = (endpoint) => hasAudioCommand(endpoint, 'audioMaster');
 
@@ -35,9 +36,10 @@ export async function readAudioProfiles(endpoint) {
   throw new Error('Catalogue de profils incomplet.');
 }
 
-export async function playAudioProfile(endpoint, id) {
+export async function playAudioProfile(endpoint, id, window) {
   const response = await endpoint.commandsOf(ContentLauncherClient).launchContent({
     search: { parameterList: [{ type: ContentLauncher.Parameter.Any, value: id }] }, autoPlay: true,
+    ...(window ? { data: `audio-window.v1:${window.startedAt}:${window.deadline ?? 0}:${window.recovery ? 1 : 0}` } : {}),
   });
   if (response.status !== ContentLauncher.Status.Success) throw new Error(`Profil audio refusé (statut ${response.status}).`);
 }

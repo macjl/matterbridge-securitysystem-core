@@ -38,8 +38,8 @@ test('Matter lock and switch settings can be enabled independently', async (t) =
 
 test('an opening event triggers all linked zones and one shared action, not the initial snapshot', async (t) => {
   const a = await fixture(t);
-  await a.command('away', true, 'Test');
   await a.report('sensor', samples(true));
+  await a.command('away', true, 'Test');
   assert.equal(a.view.state.phase, 'armed');
   await a.report('sensor', new Map([['contact', false]]), 1);
   await a.report('sensor', new Map([['contact', true]]), 1);
@@ -143,6 +143,7 @@ test('manually running a scenario queues all its commands in order while disarme
   assert.match(await a.testScenario('manual'), /Attends la fin des actions/);
   assert.deepEqual(a.view.pendingActions, jobs);
 
+  await a.report('sensor', samples(false));
   await a.command('away', true, 'Test');
   assert.deepEqual(a.view.pendingActions, []);
   assert.match(await a.testScenario('manual'), /Désarme l’alarme/);
@@ -154,6 +155,7 @@ test('disarming during a delay uses the mode being left and repeating the comman
     ...record.modes[0], activationSeconds: 10, triggerSeconds: 10,
     scenarios: { exit: ['intrusion'], entry: ['intrusion'], disarmed: ['intrusion'] },
   }] }));
+  await a.report('sensor', samples(false));
   await a.command('away', true, 'Test');
   assert.equal(a.view.state.phase, 'exit');
   assert.equal(a.view.pendingActions[0].event, 'exit');
@@ -189,4 +191,38 @@ test('deleting a resource still referenced by its group is refused', async (t) =
   await a.saveItem('scenarios', { id: 'cleanup', name: 'Rétablir', actionIds: ['light'] });
   await a.saveItem('modes', { ...mode, editing: true, scenarios: { disarmed: ['cleanup'] } });
   assert.match(await a.removeItem('scenarios', 'cleanup'), /modes/);
+});
+
+test('arming requires a live trigger and later loss is reported without disarming an armed mode', async (t) => {
+  const a = await fixture(t);
+  assert.match(await a.command('away', true, 'Test'), /indisponibles/);
+  assert.equal(a.view.state.phase, 'disarmed');
+  await a.report('sensor', samples(false));
+  await a.command('away', true, 'Test');
+  assert.deepEqual(a.view.supervision, { total: 1, unavailable: [] });
+  await a.report('sensor', new Map());
+  assert.equal(a.view.state.phase, 'armed');
+  assert.deepEqual(a.view.supervision, { total: 1, unavailable: ['door'] });
+});
+
+test('restart restores only audio profiles for an active alarm and cancels the recovered job on disarm', async (t) => {
+  const a = await fixture(t);
+  const sound = { peer: 'player', endpoint: 1, command: 'profile', value: 'siren' };
+  await a.configure((record) => ({ ...record, actions: [{ ...record.actions[0], operations: [
+    ...record.actions[0].operations, sound,
+  ] }] }));
+  await a.report('sensor', samples(false));
+  await a.command('away', true, 'Test');
+  await a.report('sensor', new Map([['contact', true]]), 1);
+  for (const job of a.view.pendingActions) await a.completeAction(job);
+  const enteredAt = a.view.state.enteredAt;
+  await a.stop();
+
+  const b = new Alarm({ storagePath: a.storagePath, changed() {}, onError(error) { throw error; } });
+  await b.start();
+  t.after(() => b.stop());
+  assert.equal(b.view.state.enteredAt, enteredAt);
+  assert.deepEqual(b.view.pendingActions.map(({ operation, recovery }) => ({ operation, recovery })), [{ operation: sound, recovery: true }]);
+  await b.disarm('Test');
+  assert.deepEqual(b.view.pendingActions, []);
 });

@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/macjl/matterbridge-securitysystem-core/actions/workflows/ci.yml/badge.svg)](https://github.com/macjl/matterbridge-securitysystem-core/actions/workflows/ci.yml)
 
-**Preview 0.11.0-alpha.3 · Apache-2.0 · Matterbridge ≥ 3.11.2 · Node.js 24 recommended**
+**Beta 0.11.0-beta.1 · Apache-2.0 · Matterbridge ≥ 3.11.2 · Node.js 24 recommended**
 
 A local alarm engine that monitors Matter sensors and sends Matter commands. The engine runs independently of Apple Home automations. Thread devices require a reachable border router.
 
@@ -37,6 +37,12 @@ In **Settings**, choose which Matter mode controls to expose. The switch group i
 Use the [Audio plugin](https://github.com/macjl/matterbridge-securitysystem-audio) for sound. An action can set **Volume (%)** on the Speaker to adjust the Master output, then send **Play a profile** to the Audio player. Configure **Stop playback** for disarming and rearming as needed. The [Keypad plugin](https://github.com/macjl/matterbridge-securitysystem-keypad) can arm and disarm through Matter, with a separate disarm permission from Apple Home.
 
 
+## Install the beta
+
+In the Matterbridge frontend, enter `matterbridge-macjl-securitysystem-core` under **Install plugins**, set **Tag or version** to `beta`, then select **Install**. Set a Matterbridge administrator password before configuring the plugins. Keep the administrative interface on a trusted network and serve it over HTTPS when accessed remotely.
+
+A mode requires at least one reachable trigger to arm. If a trigger later becomes unavailable, the overview reports degraded monitoring while the active mode keeps monitoring the remaining triggers. A named Audio profile associated with the alarm resumes after restarting the bridge if both plugins reconnect before the alarm or profile deadline.
+
 ## Local installation
 
 ```sh
@@ -46,13 +52,34 @@ cd matterbridge-securitysystem-core
 matterbridge --add "$PWD"
 ```
 
-Sign in to Matterbridge and open `/plugins/matterbridge-securitysystem-core/`. The web interface follows the browser’s preferred supported language, with English as the fallback. Matterbridge 3.11.2 or later provides authentication for the plugin API.
+Sign in to Matterbridge and open `/plugins/matterbridge-macjl-securitysystem-core/`. The web interface follows the browser’s preferred supported language, with English as the fallback. Matterbridge 3.11.2 or later provides authentication for the plugin API.
 
 
 ## Docker
 
+The full Linux stack image includes Core, Audio, Keypad, FFmpeg, ALSA tooling and the compiled USB input module for amd64 and arm64. Keep the prepared data directory mounted at `/data`, use host networking for Matter discovery, and pass only the audio or keypad devices needed by your installation.
+
 ```sh
-docker build -t matterbridge-securitysystem-core:local .
+docker run -d --name matterbridge-securitysystem --network host \
+  -v ./matterbridge-data:/data \
+  ghcr.io/macjl/matterbridge-securitysystem-stack:0.11.0-beta.1
+```
+
+Add `--device /dev/snd` for local audio. For a dedicated USB keypad, map its persistent Linux device path to `/dev/input/alarm-keypad` inside the container. Set an administrator password in Matterbridge after the first start.
+
+To build the same image locally from the published npm versions:
+
+```sh
+docker build -f Dockerfile.stack -t matterbridge-securitysystem-stack:local \
+  --build-arg CORE_VERSION=0.11.0-beta.1 \
+  --build-arg AUDIO_VERSION=0.3.0-beta.1 \
+  --build-arg KEYPAD_VERSION=0.2.0-beta.1 .
+```
+
+Build the Core-only development image from a checkout:
+
+```sh
+docker build -t matterbridge-macjl-securitysystem-core:local .
 docker compose up -d --no-build
 ```
 

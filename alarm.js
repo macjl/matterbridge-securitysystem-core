@@ -26,13 +26,41 @@ export class Alarm {
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
     }
+    if (this.record.state.phase === 'triggered') {
+      await this.expire();
+      await this.restoreAlarmPlayback();
+    }
     this.schedule();
   }
 
+  async restoreAlarmPlayback() {
+    const { state, modes, pendingActions } = this.record;
+    if (state.phase !== 'triggered' || !Number.isSafeInteger(state.enteredAt)) return;
+    const mode = modes.find(({ id }) => id === state.modeId);
+    const planned = this.planScenarios(mode.scenarios.triggered ?? [], state.phase, state.activationId);
+    const lastPlayback = new Map();
+    for (const job of planned) {
+      const { peer, endpoint, command } = job.operation;
+      if (['profile', 'play', 'pause', 'stop', 'off'].includes(command)) lastPlayback.set(`${peer}:${endpoint}`, job);
+    }
+    const recovery = [...lastPlayback.values()].filter((job) => job.operation.command === 'profile'
+      && !pendingActions.some((pending) => pending.event === state.phase && pending.actionId === job.actionId
+        && pending.operation.peer === job.operation.peer && pending.operation.endpoint === job.operation.endpoint
+        && pending.operation.command === 'profile'));
+    if (recovery.length) await this.commit({ ...this.record,
+      pendingActions: [...pendingActions, ...recovery.map((job) => ({ ...job, recovery: true }))],
+    });
+  }
+
   get view() {
-    return { ...this.record, rules: this.record.rules.map((rule) => ({
-      ...rule, ...this.evaluate(rule), event: isEventRule(rule), signalInfo: signalInfo(rule.signal, rule.kind),
-    })) };
+    const mode = this.record.modes.find(({ id }) => id === this.record.state.modeId);
+    const monitored = mode ? this.monitoredRules(mode) : [];
+    return { ...this.record,
+      supervision: { total: monitored.length, unavailable: monitored.filter((rule) => this.evaluate(rule).value === null).map(({ id }) => id) },
+      rules: this.record.rules.map((rule) => ({
+        ...rule, ...this.evaluate(rule), event: isEventRule(rule), signalInfo: signalInfo(rule.signal, rule.kind),
+      })),
+    };
   }
 
   evaluate(rule) {
@@ -58,15 +86,14 @@ export class Alarm {
   command(modeId, activate, source) {
     if (!activate) return this.disarm(source, modeId);
     return this.run(async () => {
-      const { state, modes, rules } = this.record;
+      const { state, modes } = this.record;
       if (state.modeId === modeId) return;
       if (['entry', 'triggered'].includes(state.phase)) return 'Désarme l’alarme avant de changer de mode pendant une alerte.';
       const mode = modes.find(({ id }) => id === modeId);
       if (!mode) return 'Ce mode n’existe plus.';
-      const zones = this.monitoredZones(mode);
-      if (!rules.some((rule) => isSupportedRule(rule) && zones.some(({ ruleIds }) => ruleIds.includes(rule.id)))) {
-        return 'Ajoute au moins un déclencheur dans les zones de ce mode.';
-      }
+      const rules = this.monitoredRules(mode);
+      if (!rules.some(isSupportedRule)) return 'Ajoute au moins un déclencheur dans les zones de ce mode.';
+      if (!this.hasLiveRule(rules)) return 'Armement refusé : tous les déclencheurs du mode sont indisponibles.';
       if (mode.activationSeconds > 0) {
         await this.transition({ ...idle, phase: 'exit', modeId, deadline: Date.now() + mode.activationSeconds * 1000 }, source, `Activation · ${mode.name}.`);
       } else {
@@ -211,6 +238,15 @@ export class Alarm {
     return this.record.zones.filter(({ id }) => mode.zones.includes(id));
   }
 
+  monitoredRules(mode) {
+    const ruleIds = new Set(this.monitoredZones(mode).flatMap((zone) => zone.ruleIds));
+    return this.record.rules.filter(({ id }) => ruleIds.has(id));
+  }
+
+  hasLiveRule(rules) {
+    return rules.some((rule) => this.evaluate(rule).value !== null);
+  }
+
   ruleIsAbnormal(rule, events) {
     return events.has(rule.id) || this.evaluate(rule).abnormal === true;
   }
@@ -263,7 +299,11 @@ export class Alarm {
     }
     if (phase === 'entry') await this.trigger(modeId, cause, 'Temporisation', zoneIds);
     else if (phase === 'triggered') await this.monitor(this.record.modes.find(({ id }) => id === modeId), 'Réarmement automatique', true);
-    else await this.monitor(this.record.modes.find(({ id }) => id === modeId), 'Temporisation');
+    else {
+      const mode = this.record.modes.find(({ id }) => id === modeId);
+      if (this.hasLiveRule(this.monitoredRules(mode))) await this.monitor(mode, 'Temporisation');
+      else await this.transition(idle, 'Temporisation', 'Armement annulé : tous les déclencheurs du mode sont indisponibles.');
+    }
   }
 
   trigger(modeId, cause, source, zoneIds) {
@@ -280,12 +320,14 @@ export class Alarm {
     const sameCycle = previous.modeId === state.modeId && !newCycle;
     const activationId = sameCycle ? previous.activationId : randomUUID();
     state = { ...idle, ...state, activationId, actionKeys: sameCycle ? previous.actionKeys : [] };
+    const changed = previous.phase !== state.phase || !sameCycle;
+    state.enteredAt = changed ? Date.now() : previous.enteredAt;
     let pendingActions = this.record.pendingActions;
+    if (changed) pendingActions = pendingActions.filter((job) => !job.recovery);
     if (state.phase !== 'disarmed') pendingActions = pendingActions.filter((item) => item.event !== 'test');
     if (previous.modeId && !sameCycle) {
       pendingActions = pendingActions.filter((item) => item.activationId !== previous.activationId);
     }
-    const changed = previous.phase !== state.phase || !sameCycle;
     if (changed) {
       const modeId = state.phase === 'disarmed' ? previous.modeId : state.modeId;
       const mode = this.record.modes.find(({ id }) => id === modeId);

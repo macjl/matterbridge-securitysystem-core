@@ -1,0 +1,21 @@
+ARG MATTERBRIDGE_VERSION=3.11.5
+FROM luligu/matterbridge:${MATTERBRIDGE_VERSION} AS build
+ARG CORE_VERSION
+ARG AUDIO_VERSION
+ARG KEYPAD_VERSION
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev linux-libc-dev \
+    && npm install --global --omit=dev --ignore-scripts --no-audit --no-fund \
+      "matterbridge-macjl-securitysystem-core@${CORE_VERSION}" \
+      "matterbridge-macjl-securitysystem-audio@${AUDIO_VERSION}" \
+      "matterbridge-macjl-securitysystem-keypad@${KEYPAD_VERSION}" \
+    && cd /usr/local/lib/node_modules/matterbridge-macjl-securitysystem-keypad \
+    && npm run build:usb
+
+FROM luligu/matterbridge:${MATTERBRIDGE_VERSION}
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg alsa-utils \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /usr/local/lib/node_modules/matterbridge-macjl-securitysystem-core/ /usr/local/lib/node_modules/matterbridge-macjl-securitysystem-core/
+COPY --from=build /usr/local/lib/node_modules/matterbridge-macjl-securitysystem-audio/ /usr/local/lib/node_modules/matterbridge-macjl-securitysystem-audio/
+COPY --from=build /usr/local/lib/node_modules/matterbridge-macjl-securitysystem-keypad/ /usr/local/lib/node_modules/matterbridge-macjl-securitysystem-keypad/
+COPY docker-start.sh /usr/local/bin/matterbridge-securitysystem-stack-start
+CMD ["/bin/sh", "/usr/local/bin/matterbridge-securitysystem-stack-start"]

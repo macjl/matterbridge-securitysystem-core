@@ -88,7 +88,7 @@ function renderStatus({ alarm, peers, actionRunning }) {
   $('#alarm-status').textContent = [phases[state.phase], mode?.name].filter(Boolean).join(' · ') + countdown + (state.cause ? ` · ${state.cause}` : '');
   const monitoredRuleIds = new Set(zones.filter(({ id }) => mode?.zones.includes(id)).flatMap(({ ruleIds }) => ruleIds));
   const offline = rules.filter(({ id, abnormal }) => abnormal === null && monitoredRuleIds.has(id)).map(({ name }) => name);
-  $('#zone-status').textContent = offline.length ? t("Conditions unavailable · {0}", offline.join(', ')) : '';
+  $('#zone-status').textContent = offline.length ? t("Degraded monitoring · Unavailable: {0}", offline.join(', ')) : '';
   for (const rule of rules) {
     const label = document.getElementById(`rule-${rule.id}`);
     if (label) {

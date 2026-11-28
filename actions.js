@@ -1,6 +1,6 @@
 import { ColorControlClient, LevelControlClient, MediaPlaybackClient, OnOffClient } from 'matterbridge/matter/behaviors';
 import { ColorControl, LevelControl, MediaPlayback, OnOff } from 'matterbridge/matter/clusters';
-import { hasAudioMasterVolume, hasAudioProfiles, playAudioProfile, setAudioMasterVolume } from './content.js';
+import { hasAudioMasterVolume, hasAudioProfiles, hasAudioWindow, playAudioProfile, setAudioMasterVolume } from './content.js';
 
 const definitions = {
   on: { label: 'Allumer', client: OnOffClient, cluster: OnOff, command: 'on' },
@@ -64,7 +64,7 @@ export function validOperation(operation) {
   return Number.isInteger(value) && (['brightness', 'volume'].includes(command) ? value >= 0 && value <= 100 : value >= 1000 && value <= 20000);
 }
 
-export async function executeOperation(controller, operation) {
+export async function executeOperation(controller, operation, window) {
   const peer = controller.peers.get(operation.peer);
   const endpoint = peer?.endpoints.find(({ number }) => number === operation.endpoint);
   if (!peer?.lifecycle.isConnected || !endpoint) throw new Error('Appareil Matter indisponible.');
@@ -79,7 +79,9 @@ export async function executeOperation(controller, operation) {
     throw new Error('Valeur hors des limites de cet accessoire.');
   }
   if (operation.command === 'profile') {
-    await playAudioProfile(endpoint, operation.value);
+    const supportsWindow = hasAudioWindow(endpoint);
+    if (window?.recovery && !supportsWindow) throw new Error('La reprise nécessite la mise à jour du plugin audio.');
+    await playAudioProfile(endpoint, operation.value, supportsWindow ? window : undefined);
     return;
   }
   const definition = definitions[operation.command];

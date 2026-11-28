@@ -1,6 +1,6 @@
 {
-  "name": "matterbridge-securitysystem-core",
-  "version": "0.11.0-alpha.3",
+  "name": "matterbridge-macjl-securitysystem-core",
+  "version": "0.11.0-beta.1",
   "description": "Local Matter alarm with a Matterbridge controller and configuration page",
   "type": "module",
   "main": "index.js",
@@ -22,8 +22,6 @@
   },
   "files": [
     "*.js",
-    "native/evdev.c",
-    "native/evdev.node",
     "apps/frontend/build/",
     "README.md",
     "LICENSE",
@@ -38,5 +36,8 @@
   },
   "devDependencies": {
     "jsdom": "27.0.1"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
